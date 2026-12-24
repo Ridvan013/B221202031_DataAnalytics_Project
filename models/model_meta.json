@@ -1,0 +1,30 @@
+{
+  "model": "GBT",
+  "best_params": {
+    "maxDepth": 3,
+    "maxIter": 100,
+    "stepSize": 0.1
+  },
+  "threshold": 0.84,
+  "trained_at": "2026-11-16T11:19:12+00:00",
+  "spark_version": "3.5.7",
+  "history_rows": 7000,
+  "class_weights": {
+    "failure": 14.767932489451477,
+    "normal": 0.5175218098477007
+  },
+  "features": [
+    "air_temp_k",
+    "process_temp_k",
+    "rot_speed_rpm",
+    "torque_nm",
+    "tool_wear_min",
+    "temp_diff_k",
+    "power_w",
+    "strain_nm_min",
+    "type=H",
+    "type=L",
+    "type=M",
+    "type=__unknown"
+  ]
+}

@@ -1,0 +1,7 @@
+
+GROUP                    TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                        HOST            CLIENT-ID
+archive-consumer-group-b machine-events  1          958             958             0               ai4i-archiver-2e5d9f0a-de3a-40b0-bf7f-3512c3842545 /172.18.0.8     ai4i-archiver
+archive-consumer-group-b machine-events  2          1024            1024            0               ai4i-archiver-2e5d9f0a-de3a-40b0-bf7f-3512c3842545 /172.18.0.8     ai4i-archiver
+archive-consumer-group-b machine-events  0          1018            1018            0               ai4i-archiver-2e5d9f0a-de3a-40b0-bf7f-3512c3842545 /172.18.0.8     ai4i-archiver
+
+archive-consumer-group-b

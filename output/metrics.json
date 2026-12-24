@@ -1,0 +1,150 @@
+{
+  "selected_model": "GBT",
+  "threshold": 0.84,
+  "test_rows": 3000,
+  "test_failures": 102,
+  "test_auc_roc": 0.973272642390292,
+  "test_auc_pr": 0.8311655835479287,
+  "test_at_threshold": {
+    "accuracy": 0.987,
+    "precision": 0.8181818181818182,
+    "recall": 0.7941176470588235,
+    "f1": 0.8059701492537314,
+    "tp": 81,
+    "fp": 18,
+    "tn": 2880,
+    "fn": 21
+  },
+  "test_at_0_5": {
+    "accuracy": 0.9506666666666667,
+    "precision": 0.39732142857142855,
+    "recall": 0.8725490196078431,
+    "f1": 0.5460122699386503,
+    "tp": 89,
+    "fp": 135,
+    "tn": 2763,
+    "fn": 13
+  },
+  "majority_baseline_accuracy": 0.966,
+  "failure_mode_detection": {
+    "TWF": {
+      "failures": 15,
+      "detected": 2
+    },
+    "HDF": {
+      "failures": 36,
+      "detected": 35
+    },
+    "PWF": {
+      "failures": 27,
+      "detected": 25
+    },
+    "OSF": {
+      "failures": 29,
+      "detected": 28
+    },
+    "RNF": {
+      "failures": 5,
+      "detected": 0
+    }
+  },
+  "comparison": [
+    {
+      "model": "LogisticRegression",
+      "best_params": {
+        "regParam": 0.0,
+        "elasticNetParam": 0.0
+      },
+      "cv_auc_pr": 0.38870561080700705,
+      "val_auc_pr": 0.5548423751633043,
+      "val_auc_roc": 0.951570101724897,
+      "threshold": 0.95,
+      "val_f1": 0.5945945945945945,
+      "val_precision": 0.5641025641025641,
+      "val_recall": 0.6285714285714286,
+      "train_seconds": 189.00706243515015
+    },
+    {
+      "model": "RandomForest",
+      "best_params": {
+        "numTrees": 100,
+        "maxDepth": 12
+      },
+      "cv_auc_pr": 0.8678104441254434,
+      "val_auc_pr": 0.8731316735854363,
+      "val_auc_roc": 0.9843984962406013,
+      "threshold": 0.54,
+      "val_f1": 0.8524590163934427,
+      "val_precision": 1.0,
+      "val_recall": 0.7428571428571429,
+      "train_seconds": 243.02641034126282
+    },
+    {
+      "model": "GBT",
+      "best_params": {
+        "maxDepth": 3,
+        "maxIter": 100,
+        "stepSize": 0.1
+      },
+      "cv_auc_pr": 0.8408292124553212,
+      "val_auc_pr": 0.9051570115001281,
+      "val_auc_roc": 0.9928571428571429,
+      "threshold": 0.84,
+      "val_f1": 0.8750000000000001,
+      "val_precision": 0.9655172413793104,
+      "val_recall": 0.8,
+      "train_seconds": 837.7992362976074
+    }
+  ],
+  "feature_importance": [
+    [
+      "power_w",
+      0.29102907354384366
+    ],
+    [
+      "torque_nm",
+      0.20826819688948203
+    ],
+    [
+      "temp_diff_k",
+      0.12582584973343564
+    ],
+    [
+      "rot_speed_rpm",
+      0.12153079487402495
+    ],
+    [
+      "tool_wear_min",
+      0.12048476372610653
+    ],
+    [
+      "strain_nm_min",
+      0.0967243839379925
+    ],
+    [
+      "air_temp_k",
+      0.020395817261566824
+    ],
+    [
+      "process_temp_k",
+      0.011139845130787692
+    ],
+    [
+      "type=L",
+      0.0037195367790752156
+    ],
+    [
+      "type=H",
+      0.0007512182075689268
+    ],
+    [
+      "type=M",
+      0.000130519916116171
+    ],
+    [
+      "type=__unknown",
+      0.0
+    ]
+  ],
+  "training_seconds": 1681.5795192718506
+}
