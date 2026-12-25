@@ -1,26 +1,31 @@
-# Streaming predictive-maintenance system
-#   producer -> Kafka (3 brokers, KRaft) -> Spark Structured Streaming + MLlib -> PostgreSQL -> Grafana
-#                                        -> archive consumer (group B)       -> PostgreSQL
+# Gerçek zamanlı kestirimci bakım sistemi
+#   producer -> Kafka (3 broker, KRaft) -> Spark Structured Streaming + MLlib -> PostgreSQL -> Grafana
+#                                       -> arşiv servisi (grup B)             -> PostgreSQL
 #
-#   docker compose up -d --build        start everything (first run trains the model)
-#   docker compose logs -f spark-streaming producer
-#   docker compose down -v              stop and delete all data
+#   docker compose up -d --build        her şeyi başlatır (ilk açılışta model eğitilir)
+#   docker compose logs -f spark-streaming producer      canlı kayıtları gösterir
+#   docker compose down -v              durdurur ve bütün verileri siler
 #
-# Dashboard: http://localhost:3000      Spark UI: http://localhost:4040
+# Dashboard: http://localhost:3000      Spark arayüzü: http://localhost:4040
 
+# Docker'da görünen proje adı
 name: ai4i-streaming
 
+# Üç Kafka sunucusunun ortak ayarları (aşağıda tekrar yazmamak için)
 x-kafka-common: &kafka-common
   image: apache/kafka:4.1.1
   restart: unless-stopped
+  # Sağlık kontrolü: 19092 portu cevap veriyor mu?
   healthcheck:
     test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/19092' || exit 1"]
     interval: 5s
     timeout: 5s
     retries: 30
 
+# Üç Kafka sunucusunun ortak ortam değişkenleri
 x-kafka-env: &kafka-env
-  CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw"         # base64 UUID shared by all nodes
+  # Üç sunucunun aynı kümeye ait olduğunu gösteren kimlik
+  CLUSTER_ID: "5L6g3nShT-eMCtK--X86sw"
   KAFKA_PROCESS_ROLES: broker,controller           # combined mode: every node is broker + KRaft controller
   KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
   KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -28,27 +33,38 @@ x-kafka-env: &kafka-env
   KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
   KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
   KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  # İşlem (transaction) kayıtları 3 kopya tutulur, en az 2'si güncel olmalı
   KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  # Yeni konular için varsayılan kopya sayısı
   KAFKA_DEFAULT_REPLICATION_FACTOR: 2
+  # Yazmanın kabulü için güncel olması gereken en az kopya sayısı
   KAFKA_MIN_INSYNC_REPLICAS: 1
+  # Konular kendiliğinden oluşmasın, kafka-init açar
   KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  # Tüketici grubu beklemeden çalışmaya başlasın
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  # Mesajların kapsayıcı içinde saklandığı klasör
   KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+  # Java bellek sınırı (her sunucu en çok 384 MB)
   KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
 
 services:
-  # ------------------------------------------------------------------ Kafka
-  kafka-1:
+  # ------------------------------------------------------------------ Kafka sunucuları
+  # 1. Kafka sunucusu. Bilgisayardan 9092 portuyla erişilir.
+  kafka-1:  # <<<<<< ADIM 6: KAFKA (3 broker: 55, 68, 79)
     <<: *kafka-common
     container_name: kafka-1
     hostname: kafka-1
     ports: ["9092:9092"]
     environment:
       <<: *kafka-env
+      # Her sunucunun numarası farklı olmalı
       KAFKA_NODE_ID: 1
+      # INTERNAL: Docker içindeki adres, EXTERNAL: bilgisayardan erişim adresi
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-1:19092,EXTERNAL://localhost:9092
 
+  # 2. Kafka sunucusu (port 9094)
   kafka-2:
     <<: *kafka-common
     container_name: kafka-2
@@ -59,6 +75,7 @@ services:
       KAFKA_NODE_ID: 2
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-2:19092,EXTERNAL://localhost:9094
 
+  # 3. Kafka sunucusu (port 9096)
   kafka-3:
     <<: *kafka-common
     container_name: kafka-3
@@ -69,14 +86,16 @@ services:
       KAFKA_NODE_ID: 3
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:19092,EXTERNAL://localhost:9096
 
-  # creates topic "machine-events": 3 partitions, replication factor 2
-  kafka-init:
+  # "machine-events" konusunu açar (3 bölüm, 2 kopya) ve işi bitince kapanır
+  kafka-init:  # <<<<<< ADIM 6: KONU AÇMA (3 bölüm, 2 kopya: satır 108)
     image: apache/kafka:4.1.1
     container_name: kafka-init
+    # Üç Kafka sunucusu da sağlıklı olmadan başlamaz
     depends_on:
       kafka-1: {condition: service_healthy}
       kafka-2: {condition: service_healthy}
       kafka-3: {condition: service_healthy}
+    # Aşağıdaki komutlar: Kafka'yı bekle, konuyu oluştur, durumu yazdır
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -90,21 +109,25 @@ services:
           --config retention.ms=604800000
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$B --describe --topic machine-events
         /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server $$B describe --status
+    # Tek seferlik iş, bitince yeniden başlatma
     restart: "no"
 
-  # ------------------------------------------------------------------ results store
+  # ------------------------------------------------------------------ sonuç veritabanı
   postgres:
     image: postgres:16-alpine
     container_name: postgres
     restart: unless-stopped
+    # Veritabanı adı, kullanıcısı ve şifresi
     environment:
       POSTGRES_DB: analytics
       POSTGRES_USER: spark
       POSTGRES_PASSWORD: spark
     ports: ["5432:5432"]
+    # pgdata: veriler kalıcı olsun. init.sql: ilk açılışta tabloları oluşturur.
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    # Sağlık kontrolü: veritabanı bağlantı kabul ediyor mu?
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U spark -d analytics"]
       interval: 5s
@@ -112,26 +135,31 @@ services:
       retries: 30
 
   # ------------------------------------------------------------------ Spark
-  # one-shot job: split data, tune + train the MLlib pipeline, save it to ./models
+  # tek seferlik iş: veriyi böl, modelleri ayarla ve eğit, sonucu ./models içine kaydet
   trainer:
+    # Spark imajı spark/Dockerfile ile oluşturulur
     build: ./spark
     image: ai4i-spark:3.5.7
     container_name: trainer
     user: root
+    # Sonuçları yazacağı için PostgreSQL'i bekler
     depends_on:
       postgres: {condition: service_healthy}
+    # 1 verilirse kayıtlı model olsa bile yeniden eğitir
     environment:
       FORCE_RETRAIN: ${FORCE_RETRAIN:-0}
+    # Eğitimi başlatan komut: train_model.py
     command: >
       spark-submit --master local[*] --driver-memory 2g
       --py-files /app/common.py,/app/prepare_data.py /app/train_model.py
+    # Bilgisayardaki klasörler kapsayıcıya bağlanır
     volumes:
       - ./data:/data
       - ./models:/models
       - ./output:/output
     restart: "no"
 
-  # long-running Structured Streaming job (consumer group A)
+  # sürekli çalışan canlı tahmin servisi (tüketici grubu A)
   spark-streaming:
     image: ai4i-spark:3.5.7
     container_name: spark-streaming
@@ -170,8 +198,10 @@ services:
     volumes: ["./data:/data:ro"]
     restart: "no"
 
+  # Ham mesajları saklayan arşiv servisi (tüketici grubu B)
   archiver:
     build: ./archiver
+    # Konu açılmış ve PostgreSQL hazır olmalı
     container_name: archiver
     depends_on:
       kafka-init: {condition: service_completed_successfully}
@@ -182,24 +212,32 @@ services:
   grafana:
     image: grafana/grafana-oss:11.6.0
     container_name: grafana
+    # PostgreSQL hazır olunca başlar
     depends_on:
       postgres: {condition: service_healthy}
+    # Tarayıcıdan erişim: http://localhost:3000
     ports: ["3000:3000"]
+    # Yönetici girişi ve şifresiz izleme izni
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Açılışta gösterilen dashboard
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/machine_monitor.json
+      # İzin verilen en sık yenileme aralığı: 5 saniye
       GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 5s
+      # Kullanım istatistiği, güncelleme kontrolü ve haber akışı kapalı
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
+    # Veri kaynağı ve panel tanımları dosyadan yüklenir
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     restart: unless-stopped
 
+# Kalıcı veri alanları: veritabanı ve Spark'ın kaldığı yer (checkpoint)
 volumes:
   pgdata:
   spark-checkpoints:

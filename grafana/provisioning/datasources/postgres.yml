@@ -1,10 +1,12 @@
 apiVersion: 1
+# Grafana'nın veri okuduğu PostgreSQL bağlantısı
 datasources:
   - name: Analytics PostgreSQL
     uid: pg-analytics
     type: grafana-postgresql-datasource
     access: proxy
-    url: postgres:5432
+    url: postgres:5432  # <<<<<< ADIM 10: GRAFANA VERİTABANINA BAĞLANIYOR
+    # Yalnızca okuma yetkisi olan kullanıcı (init.sql içinde oluşturulur)
     user: grafana
     isDefault: true
     jsonData:
@@ -12,6 +14,7 @@ datasources:
       sslmode: disable
       postgresVersion: 1600
       timescaledb: false
+      # Grafiklerde en küçük zaman aralığı
       timeInterval: 5s
     secureJsonData:
       password: grafana

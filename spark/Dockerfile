@@ -1,13 +1,16 @@
-# Spark 3.5.7 (Scala 2.12, Java 17, Python 3) + Kafka connector + PostgreSQL JDBC
+# Spark 3.5.7 (Scala 2.12, Java 17, Python 3) + Kafka bağlayıcısı + PostgreSQL sürücüsü
+# Hazır Spark imajı temel alınır
 FROM apache/spark:3.5.7-scala2.12-java17-python3-ubuntu
 
+# Paket kurabilmek için yönetici kullanıcı
 USER root
 
+# Sürüm ve indirme adresi
 ARG SPARK_VERSION=3.5.7
 ARG MAVEN=https://repo1.maven.org/maven2
 
-# Jars needed by Structured Streaming's Kafka source and by the JDBC sink.
-# They are baked into the image so that no download happens at run time.
+# Spark'ın Kafka'dan okuması ve PostgreSQL'e yazması için gereken jar dosyaları.
+# İmajın içine konur; çalışma sırasında indirme yapılmaz.
 RUN set -eux; cd /opt/spark/jars; \
     for url in \
       ${MAVEN}/org/apache/spark/spark-sql-kafka-0-10_2.12/${SPARK_VERSION}/spark-sql-kafka-0-10_2.12-${SPARK_VERSION}.jar \
@@ -18,13 +21,15 @@ RUN set -eux; cd /opt/spark/jars; \
     do curl -fsSLO "$url"; done; \
     ls -l /opt/spark/jars | grep -E "kafka|pool2|postgres"
 
-# pyspark.ml needs numpy (and pandas / pyarrow for pyspark.ml.functions)
+# pyspark.ml için numpy gerekir (pyspark.ml.functions için pandas / pyarrow da)
 RUN pip install --no-cache-dir numpy==1.26.4 pandas==2.2.3 pyarrow==17.0.0
 
+# Proje kodları /app klasörüne kopyalanır
 WORKDIR /app
 COPY log4j2.properties /opt/spark/conf/log4j2.properties
 COPY common.py prepare_data.py train_model.py stream_predict.py ./
 
+# Kayıtlar beklemeden ekrana yazılsın, Python /app'teki kodları bulsun
 ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
     PATH="/opt/spark/bin:${PATH}"

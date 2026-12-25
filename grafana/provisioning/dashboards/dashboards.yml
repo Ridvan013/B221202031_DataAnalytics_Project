@@ -1,8 +1,10 @@
 apiVersion: 1
+# Grafana açılınca panelleri bu klasördeki JSON dosyasından yükler
 providers:
   - name: ai4i
     folder: ""
     type: file
+    # Panel arayüzden silinemez ve değiştirilemez, kaynağı dosyadır
     disableDeletion: true
     allowUiUpdates: false
     updateIntervalSeconds: 30

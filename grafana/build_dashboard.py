@@ -1,33 +1,40 @@
 """
-build_dashboard.py - generates grafana/dashboards/machine_monitor.json ("dashboard as code").
+build_dashboard.py - grafana/dashboards/machine_monitor.json dosyasını üretir (dashboard kodla tanımlı).
 
-Grafana loads the generated JSON automatically through file provisioning.
-Re-run this script only after changing a panel:  python grafana/build_dashboard.py
+Grafana üretilen JSON'u açılışta otomatik yükler.
+Yalnızca bir panel değişince yeniden çalıştırın:  python grafana/build_dashboard.py
 """
 import json
 import os
 
+# Bütün panellerin kullandığı PostgreSQL veri kaynağı
 DS = {"type": "grafana-postgresql-datasource", "uid": "pg-analytics"}
+# Panel numarası sayacı
 _next_id = [0]
 
 
+# Her panele sıradaki benzersiz numarayı verir
 def pid():
     _next_id[0] += 1
     return _next_id[0]
 
 
+# Bir SQL sorgusunu Grafana'nın beklediği biçime çevirir
 def target(sql, fmt="table", ref="A"):
     return {"refId": ref, "datasource": DS, "editorMode": "code",
             "format": fmt, "rawQuery": True, "rawSql": " ".join(sql.split())}
 
 
+# Tek büyük sayı gösteren panel (örneğin "Failure alerts")
 def stat(title, sql, x, y, w=4, h=4, unit="none", decimals=None, color="blue",
          thresholds=None, description="", field=None):
+    # Renk eşiği verilmediyse tek renk kullan
     steps = thresholds or [{"color": color, "value": None}]
     defaults = {"unit": unit, "color": {"mode": "thresholds"},
                 "thresholds": {"mode": "absolute", "steps": steps}}
     if decimals is not None:
         defaults["decimals"] = decimals
+    # Panelin başlığı, yeri, sorgusu ve görünümü
     return {
         "id": pid(), "type": "stat", "title": title, "description": description,
         "datasource": DS, "gridPos": {"x": x, "y": y, "w": w, "h": h},
@@ -41,14 +48,17 @@ def stat(title, sql, x, y, w=4, h=4, unit="none", decimals=None, color="blue",
     }
 
 
+# Zaman grafiği (çizgi, nokta veya çubuk)
 def timeseries(title, targets, x, y, w, h, unit="none", draw="line", overrides=None,
                description="", min_=None, max_=None, stack=False):
+    # Çizim ayarları: kalınlık, dolgu, nokta boyutu
     custom = {"drawStyle": draw, "lineWidth": 2, "fillOpacity": 15 if draw != "points" else 0,
               "pointSize": 6 if draw == "points" else 4, "showPoints": "auto",
               "spanNulls": False, "axisPlacement": "auto",
               "stacking": {"mode": "normal" if stack else "none", "group": "A"},
               "barAlignment": 0, "gradientMode": "none"}
     defaults = {"unit": unit, "custom": custom, "color": {"mode": "palette-classic"}}
+    # İstenirse dikey eksenin alt ve üst sınırı sabitlenir
     if min_ is not None:
         defaults["min"] = min_
     if max_ is not None:
@@ -63,12 +73,14 @@ def timeseries(title, targets, x, y, w, h, unit="none", draw="line", overrides=N
     }
 
 
+# Bir seriye sabit renk (ve istenirse ek ayar) verir
 def color_override(name, color, extra=None):
     props = [{"id": "color", "value": {"mode": "fixed", "fixedColor": color}}]
     props += extra or []
     return {"matcher": {"id": "byName", "options": name}, "properties": props}
 
 
+# Çubuk grafik paneli
 def barchart(title, sql, x, y, w, h, description="", overrides=None, stacking="none",
              orientation="auto", unit="none"):
     return {
@@ -85,6 +97,7 @@ def barchart(title, sql, x, y, w, h, description="", overrides=None, stacking="n
     }
 
 
+# Tablo paneli
 def table(title, sql, x, y, w, h, description="", overrides=None):
     return {
         "id": pid(), "type": "table", "title": title, "description": description,
@@ -98,12 +111,15 @@ def table(title, sql, x, y, w, h, description="", overrides=None):
     }
 
 
+# Seçilen zaman aralığını SQL'e ekleyen Grafana ifadesi
 TF = "$__timeFilter(event_time)"
+# Panellerde kullanılan renkler
 GREEN, RED, ORANGE, BLUE, PURPLE = "green", "red", "orange", "blue", "purple"
 
+# Bütün paneller. Yer: x, y (24 sütunluk ızgara); boyut: genişlik, yükseklik.
 panels = [
-    # ---------------------------------------------------------------- row 1: live stream
-    stat("Readings processed", f"SELECT count(*) AS value FROM predictions WHERE {TF}",
+    # ---------------------------------------------------------------- 1. sıra: canlı akış
+    stat("Readings processed", f"SELECT count(*) AS value FROM predictions WHERE {TF}",  # <<<<<< ADIM 10: GRAFANA PANELLERİ
          0, 0, description="Machine readings scored by Spark in the selected time range"),
     stat("Readings / min", "SELECT count(*) AS value FROM predictions "
          "WHERE event_time > $__timeTo()::timestamptz - interval '60 seconds' "
@@ -123,26 +139,32 @@ panels = [
          thresholds=[{"color": RED, "value": None}, {"color": ORANGE, "value": 0.5},
                      {"color": GREEN, "value": 0.7}],
          description="Share of alerts that were real failures"),
-    # ---------------------------------------------------------------- row 2: system + model
+    # ---------------------------------------------------------------- 2. sıra: sistem ve model
+    # Gönderimden Spark'ın işlemesine kadar geçen sürenin ortancası
     stat("Median latency", "SELECT percentile_cont(0.5) WITHIN GROUP "
          "(ORDER BY extract(epoch FROM processed_at - event_time)) AS value "
          f"FROM predictions WHERE {TF}", 0, 4, unit="s", decimals=2, color=PURPLE,
          description="Producer send time -> prediction stored in PostgreSQL (includes the 5 s trigger)"),
+    # Bir veri grubunun yazılma süresinin ortancası
     stat("Batch time (median)", "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) "
          "AS value FROM batch_metrics "
          "WHERE $__timeFilter(finished_at)", 4, 4, unit="ms", decimals=1, color=PURPLE,
          description="Median time Spark needs to score and store one micro-batch"),
+    # Arşiv servisinin sakladığı ham mesaj sayısı
     stat("Raw events archived", "SELECT count(*) AS value FROM raw_events "
          "WHERE $__timeFilter(archived_at)", 8, 4, color=BLUE,
          description="Messages stored by the archive consumer (consumer group B)"),
+    # Kullanılan modelin adı (GBT)
     stat("Deployed model", "SELECT text AS value FROM model_metrics WHERE metric='selected_model'",
          12, 4, color=BLUE, field="/^value$/", description="Model chosen by validation AUC-PR"),
+    # Offline test puanları: canlı sonuçlarla karşılaştırmak için
     stat("Offline test AUC-PR", "SELECT value FROM model_metrics WHERE metric='test_auc_pr'",
          16, 4, decimals=3, color=GREEN, description="Measured once on the held-out test set"),
     stat("Offline test recall", "SELECT value FROM model_metrics WHERE metric='test_recall'",
          20, 4, unit="percentunit", decimals=1, color=GREEN,
          description="Expected recall; compare with the live recall above"),
-    # ---------------------------------------------------------------- row 3: time series
+    # ---------------------------------------------------------------- 3. sıra: zaman grafikleri
+    # 30 saniyelik aralıklarla ölçüm ve alarm sayısı
     timeseries("Readings and failure alerts per 30 s",
                [target("SELECT $__timeGroupAlias(event_time, '30s'), count(*) AS readings, "
                        f"sum(prediction) AS alerts FROM predictions WHERE {TF} GROUP BY 1 ORDER BY 1",
@@ -154,6 +176,7 @@ panels = [
                                           {"id": "custom.drawStyle", "value": "line"},
                                           {"id": "custom.showPoints", "value": "always"},
                                           {"id": "custom.fillOpacity", "value": 0}])]),
+    # Her ölçümün arıza skoru ve kesikli çizgiyle alarm eşiği
     timeseries("Failure probability of every reading",
                [target(f"SELECT event_time AS time, failure_prob AS \"P(failure)\" FROM predictions "
                        f"WHERE {TF} ORDER BY 1", fmt="time_series"),
@@ -167,7 +190,8 @@ panels = [
                                           {"id": "custom.lineStyle",
                                            "value": {"fill": "dash", "dash": [10, 10]}},
                                           {"id": "custom.showPoints", "value": "never"}])]),
-    # ---------------------------------------------------------------- row 4: sensors + quality
+    # ---------------------------------------------------------------- 4. sıra: sensörler ve doğruluk
+    # Sensör değerlerinin 10 saniyelik ortalaması
     timeseries("Sensor readings (10 s average)",
                [target("SELECT $__timeGroupAlias(event_time, '10s'), avg(torque_nm) AS \"torque [Nm]\", "
                        "avg(temp_diff_k) * 10 AS \"process-air temp. diff x10 [K]\", "
@@ -179,6 +203,7 @@ panels = [
                                           {"id": "unit", "value": "rotrpm"}]),
                           color_override("torque [Nm]", ORANGE),
                           color_override("process-air temp. diff x10 [K]", GREEN)]),
+    # Arıza türüne göre yakalanan ve kaçırılan arızalar
     barchart("Real failures: detected vs missed, by mode",
              "SELECT m AS mode, sum(prediction) AS detected, sum(1 - prediction) AS missed "
              "FROM predictions, unnest(string_to_array(failure_mode, ',')) AS m "
@@ -219,6 +244,7 @@ panels = [
                                          {"type": "regex", "options": {
                                              "pattern": "^(?!false alarm).*$",
                                              "result": {"color": "green", "index": 1}}}]}]}]),
+    # Her Spark grubundaki satır sayısı ve işlem süresi
     timeseries("Spark micro-batches",
                [target("SELECT finished_at AS time, num_rows AS \"rows per batch\", "
                        "duration_ms AS \"processing time [ms]\" FROM batch_metrics "
@@ -229,17 +255,20 @@ panels = [
                           color_override("processing time [ms]", PURPLE,
                                          [{"id": "custom.axisPlacement", "value": "right"},
                                           {"id": "unit", "value": "ms"}])]),
-    # ---------------------------------------------------------------- row 6: distribution
+    # ---------------------------------------------------------------- 6. sıra: dağılımlar
+    # Ölçümlerin 3 Kafka bölümüne dağılımı
     barchart("Readings per Kafka partition",
              f"SELECT 'P' || kafka_partition AS partition, count(*) AS readings FROM predictions "
              f"WHERE {TF} GROUP BY kafka_partition ORDER BY kafka_partition",
              0, 33, 8, 7, overrides=[color_override("readings", BLUE)],
              description="Messages are keyed by product id and spread over 3 partitions"),
+    # Ürün tipine göre alarm oranı ve gerçek arıza oranı
     barchart("Alert rate by product type",
              "SELECT type, avg(prediction) AS \"alert rate\", avg(actual_failure) AS \"failure rate\" "
              f"FROM predictions WHERE {TF} GROUP BY type ORDER BY type",
              8, 33, 8, 7, unit="percentunit",
              overrides=[color_override("alert rate", ORANGE), color_override("failure rate", RED)]),
+    # Her gruptaki ortalama uçtan uca gecikme
     timeseries("End-to-end latency per batch",
                [target("SELECT finished_at AS time, avg_latency_ms / 1000.0 AS \"avg latency [s]\" "
                        "FROM batch_metrics WHERE $__timeFilter(finished_at) ORDER BY 1",
@@ -259,6 +288,7 @@ dashboard = {
     "refresh": "5s",
     "time": {"from": "now-15m", "to": "now"},
     "timepicker": {"refresh_intervals": ["5s", "10s", "30s", "1m"]},
+    # Grafana dosya biçimi sürümü ve panellerin listesi
     "schemaVersion": 39,
     "version": 1,
     "panels": panels,
@@ -266,6 +296,7 @@ dashboard = {
     "annotations": {"list": []},
 }
 
+# Sonucu Grafana'nın okuduğu JSON dosyasına yaz
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboards", "machine_monitor.json")
 with open(out, "w", encoding="utf-8") as f:
     json.dump(dashboard, f, indent=2)

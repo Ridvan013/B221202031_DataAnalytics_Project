@@ -1,32 +1,42 @@
 """
-common.py - definitions shared by the training job and the streaming job.
+common.py - eğitim ve canlı tahmin kodlarının ortak kullandığı tanımlar.
 
-Keeping the schema and the pre-processing in one place guarantees that the
-history (training) data and the streaming data are treated identically.
+Mesaj şeması ve ön işleme tek yerde durur. Böylece geçmiş (eğitim) verisi ile
+canlı akış verisi birebir aynı işlemlerden geçer.
 """
 import os
 
+# Pipeline: ön işleme adımlarını ve modeli tek zincirde birleştirir
 from pyspark.ml import Pipeline
+# Ön işlemede kullanılan hazır Spark MLlib dönüşümleri
 from pyspark.ml.feature import (Imputer, OneHotEncoder, SQLTransformer,
                                 StandardScaler, StringIndexer, VectorAssembler)
+# Kafka mesajının sütun tiplerini tanımlamak için
 from pyspark.sql.types import (DoubleType, IntegerType, StringType,
                                StructField, StructType)
 
 # --------------------------------------------------------------------------
-# configuration (overridable through environment variables)
+# ayarlar (ortam değişkeniyle değiştirilebilir, verilmezse ikinci değer kullanılır)
 # --------------------------------------------------------------------------
+# Kafka sunucularının adresleri (3 broker)
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "kafka-1:19092,kafka-2:19092,kafka-3:19092")
+# Mesajların okunduğu Kafka konusu (topic)
 KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "machine-events")
+# PostgreSQL bağlantı adresi, kullanıcısı ve şifresi
 PG_URL = os.getenv("PG_URL", "jdbc:postgresql://postgres:5432/analytics")
 PG_USER = os.getenv("PG_USER", "spark")
 PG_PASSWORD = os.getenv("PG_PASSWORD", "spark")
+# Klasörler: veri, kayıtlı model ve sonuç dosyaları
 DATA_DIR = os.getenv("DATA_DIR", "/data")
 MODEL_DIR = os.getenv("MODEL_DIR", "/models")
 OUTPUT_DIR = os.getenv("OUTPUT_DIR", "/output")
 
+# Eğitilen modelin kaydedildiği klasör
 MODEL_PATH = os.path.join(MODEL_DIR, "failure_pipeline")
+# Eşik, eğitim tarihi gibi model bilgilerinin durduğu dosya
 META_PATH = os.path.join(MODEL_DIR, "model_meta.json")
 
+# Tahmin edilecek hedef sütun: 1 = arıza, 0 = normal
 LABEL = "machine_failure"
 
 # raw sensor columns sent by the producer
@@ -39,21 +49,28 @@ CATEGORICAL = "type"
 
 # schema of one Kafka message (JSON). Failure-mode flags are carried only for
 # the dashboard / evaluation - they are NOT used as model features (leakage).
+# Aşağıdaki şema: gelen JSON'daki her alanın adı ve tipi
 EVENT_SCHEMA = StructType([
+    # Ölçümün benzersiz numarası
     StructField("udi", IntegerType()),
+    # Ürün kimliği (Kafka'da mesaj anahtarı) ve ürün tipi (L / M / H)
     StructField("product_id", StringType()),
     StructField("type", StringType()),
+    # Sensör ölçümleri: sıcaklıklar, devir, tork, takım aşınması
     StructField("air_temp_k", DoubleType()),
     StructField("process_temp_k", DoubleType()),
     StructField("rot_speed_rpm", DoubleType()),
     StructField("torque_nm", DoubleType()),
     StructField("tool_wear_min", DoubleType()),
+    # Gerçek arıza etiketi: yalnızca eğitimde hedef ve sonuç kontrolü için
     StructField("machine_failure", IntegerType()),
+    # Arıza türleri: takım aşınması, ısı, güç, aşırı zorlanma, rastgele
     StructField("twf", IntegerType()),
     StructField("hdf", IntegerType()),
     StructField("pwf", IntegerType()),
     StructField("osf", IntegerType()),
     StructField("rnf", IntegerType()),
+    # Producer'ın mesajı gönderdiği zaman
     StructField("event_time", StringType()),
 ])
 
@@ -82,11 +99,13 @@ def preprocessing_stages():
 
 
 def feature_names():
-    """Names of the entries of the assembled feature vector (for importances)."""
-    # alphabetAsc order of the indexer -> H, L, M, plus the "__unknown" index that
-    # StringIndexer(handleInvalid="keep") reserves for unseen types -> 4 one-hot slots.
+    """Model girdilerinin adları (özellik önemini yazdırırken kullanılır)."""
+    # Tip göstergeleri alfabetik sırada: H, L, M. Sondaki "__unknown" yeri,
+    # eğitimde hiç görülmemiş bir ürün tipi gelirse kullanılır (toplam 4 gösterge).
     return NUMERIC_ALL + ["type=H", "type=L", "type=M", "type=__unknown"]
 
 
+# Ön işleme + model = tek Pipeline. Eğitim kodu her aday model için bunu çağırır.
 def build_pipeline(classifier):
+    # Önce ön işleme adımları, en sonda sınıflandırıcı çalışır
     return Pipeline(stages=preprocessing_stages() + [classifier])
